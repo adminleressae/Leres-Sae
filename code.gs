@@ -2327,9 +2327,36 @@ function getNews_() {
         });
       })
       .map(function(row) {
-        return objectFromRow_(headers, row);
+        return normalizeNewsRecord_(objectFromRow_(headers, row));
       })
   };
+}
+
+function normalizeNewsRecord_(record) {
+  const field = function(aliases) {
+    const names = aliases.map(function(name) {
+      return String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
+    });
+    const key = Object.keys(record).find(function(name) {
+      return names.indexOf(String(name).toLowerCase().replace(/[^a-z0-9]/g, '')) >= 0;
+    });
+    return key === undefined ? '' : record[key];
+  };
+  const statusValue = String(field(['status', 'news_status']) || 'PUBLISHED').trim().toUpperCase();
+  const status = ['AKTIF', 'ACTIVE', 'PUBLISH', 'PUBLISHED', 'TERBIT'].indexOf(statusValue) >= 0
+    ? 'PUBLISHED'
+    : (['DRAFT', 'NONAKTIF', 'INACTIVE'].indexOf(statusValue) >= 0 ? 'DRAFT' : statusValue);
+
+  return Object.assign({}, record, {
+    id: String(field(['id', 'news_id']) || ''),
+    title: String(field(['title', 'news_title']) || ''),
+    category: String(field(['category', 'news_category']) || ''),
+    content: String(field(['content', 'news_content', 'body']) || ''),
+    imageUrl: String(field(['imageUrl', 'image_url', 'image', 'fileUrl', 'file_url', 'url']) || ''),
+    imageFileId: String(field(['imageFileId', 'image_file_id', 'fileId', 'file_id']) || ''),
+    status: status,
+    createdAt: field(['createdAt', 'created_at', 'date', 'tanggal', 'publishedAt', 'published_at']) || ''
+  });
 }
 
 function addNews_(payload) {
@@ -2410,7 +2437,7 @@ function deleteNews_(payload) {
 
 function getMedia_() {
   const cache = CacheService.getScriptCache();
-  const cacheKey = 'media_records_v1';
+  const cacheKey = 'media_records_v2';
   const cached = cache.get(cacheKey);
   if (cached) {
     try {
@@ -2437,7 +2464,7 @@ function getMedia_() {
     const refreshedValues = sheet.getDataRange().getValues();
     headers = refreshedValues[0].map(String);
 
-    const fileIdCol = findHeaderIndex_(headers, ['FILE_ID', 'file_id']);
+    const fileIdCol = findHeaderIndex_(headers, ['FILE_ID', 'file_id', 'DRIVE_FILE_ID', 'ID_FILE']);
     refreshedValues.slice(1).forEach(function(row) {
       const item = objectFromRow_(headers, row);
       const fileId = fileIdCol >= 0 ? String(row[fileIdCol] || '').trim() : '';
@@ -2446,9 +2473,9 @@ function getMedia_() {
         return;
       }
 
-      const fileUrl = String(item.FILE_URL || item.file_url || '').trim();
-      const mimeType = String(item.MIME_TYPE || item.mime_type || '').trim();
-      const type = String(item.TYPE || item.type || '').trim().toUpperCase();
+      const fileUrl = String(item.FILE_URL || item.file_url || item.URL || item.url || item.LINK || item.link || '').trim();
+      const mimeType = String(item.MIME_TYPE || item.mime_type || item.MIMETYPE || '').trim();
+      const type = String(item.TYPE || item.type || item.MEDIA_TYPE || item.media_type || item.JENIS_MEDIA || '').trim().toUpperCase();
       if (!fileUrl || (type !== 'VIDEO' && mimeType !== 'video/youtube')) return;
 
       const legacyMeta = decodeLegacyMediaMetadata_(item.KETERANGAN || item.DESKRIPSI || '');
@@ -2480,14 +2507,14 @@ function getMedia_() {
 
   const indexedRecords = Object.keys(rowsByFileId).map(function(fileId) {
     const saved = rowsByFileId[fileId];
-    const mimeType = String(saved.MIME_TYPE || saved.mime_type || '').trim();
-    let type = String(saved.TYPE || saved.type || '').trim().toUpperCase();
+    const mimeType = String(saved.MIME_TYPE || saved.mime_type || saved.MIMETYPE || '').trim();
+    let type = String(saved.TYPE || saved.type || saved.MEDIA_TYPE || saved.media_type || saved.JENIS_MEDIA || '').trim().toUpperCase();
     if (type !== 'FOTO' && type !== 'VIDEO') {
       type = mimeType.indexOf('video/') === 0 ? 'VIDEO' : (mimeType.indexOf('image/') === 0 ? 'FOTO' : '');
     }
     if (!type) return null;
 
-    const fileName = String(saved.FILE_NAME || saved.file_name || '').trim();
+    const fileName = String(saved.FILE_NAME || saved.file_name || saved.FILENAME || '').trim();
     const legacyMeta = decodeLegacyMediaMetadata_(saved.KETERANGAN || saved.DESKRIPSI || '');
     const judul = String(saved.JUDUL || saved.judul || saved.TITLE || saved.title || legacyMeta.judul || fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') || fileId).trim();
     const deskripsi = String(saved.DESKRIPSI || saved.deskripsi || saved.DESCRIPTION || saved.description || legacyMeta.deskripsi || saved.KETERANGAN || '').trim();
@@ -2500,8 +2527,8 @@ function getMedia_() {
       TITLE: judul,
       DESCRIPTION: deskripsi,
       FILE_ID: fileId,
-      FILE_URL: saved.FILE_URL || saved.file_url || driveDirectUrl_(fileId),
-      THUMBNAIL_URL: saved.THUMBNAIL_URL || saved.thumbnail_url || 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fileId) + '&sz=w1200',
+      FILE_URL: saved.FILE_URL || saved.file_url || saved.URL || saved.url || driveDirectUrl_(fileId),
+      THUMBNAIL_URL: saved.THUMBNAIL_URL || saved.thumbnail_url || saved.THUMBNAIL || 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fileId) + '&sz=w1200',
       KETERANGAN: deskripsi,
       STATUS: String(saved.STATUS || saved.status || 'AKTIF').toUpperCase(),
       CREATED_AT: saved.CREATED_AT || saved.created_at || '',
@@ -2512,21 +2539,17 @@ function getMedia_() {
   }).filter(Boolean);
 
   const sheetRecords = indexedRecords.concat(externalRecords);
-  if (sheetRecords.length) {
-    sheetRecords.sort(function(a, b) {
-      return String(b.CREATED_AT).localeCompare(String(a.CREATED_AT));
-    });
-    return cacheMediaResult_({ success: true, data: sheetRecords });
-  }
-
-  // Folder media harus sama dengan folder yang digunakan uploadFileToDrive_().
+  const records = sheetRecords.slice();
+  const indexedFileIds = new Set(indexedRecords.map(function(item) {
+    return String(item.FILE_ID || '');
+  }));
   const folder = DriveApp.getFolderById(CONFIG.MEDIA_FOLDER_ID);
   const files = folder.getFiles();
-  const records = [];
 
   while (files.hasNext()) {
     const file = files.next();
     if (file.isTrashed()) continue;
+    if (indexedFileIds.has(file.getId())) continue;
 
     const mimeType = file.getMimeType();
     const type = mimeType.indexOf('video/') === 0
@@ -2596,10 +2619,11 @@ function getMedia_() {
     };
 
     records.push(record);
+    indexedFileIds.add(file.getId());
 
     // Register existing Drive files so Admin can edit/remove them.
     // Kolom JUDUL/DESKRIPSI tetap ada karena headers sudah dipastikan terbaru.
-    if (!saved.FILE_ID && !saved.file_id) {
+    if (!saved.FILE_ID && !saved.file_id && !saved.DRIVE_FILE_ID && !saved.ID_FILE) {
       sheet.appendRow(headers.map(function(header) {
         const value = getObjectField_(record, header);
         return value === undefined ? '' : value;
@@ -2616,7 +2640,7 @@ function getMedia_() {
 
 function cacheMediaResult_(result) {
   try {
-    CacheService.getScriptCache().put('media_records_v1', JSON.stringify(result), 180);
+    CacheService.getScriptCache().put('media_records_v2', JSON.stringify(result), 180);
   } catch (error) {
     console.warn('Cache media tidak dapat disimpan:', error);
   }
@@ -2626,6 +2650,7 @@ function cacheMediaResult_(result) {
 function clearMediaCache_() {
   try {
     CacheService.getScriptCache().remove('media_records_v1');
+    CacheService.getScriptCache().remove('media_records_v2');
   } catch (error) {
     console.warn('Cache media tidak dapat dibersihkan:', error);
   }

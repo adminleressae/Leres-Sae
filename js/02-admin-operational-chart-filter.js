@@ -7,10 +7,44 @@
     window.__ADMIN_CHART_CUSTOM_TO__ = window.__ADMIN_CHART_CUSTOM_TO__ || '';
 
 
+    function parseOperationalDate(value){
+        if(value instanceof Date) return Number.isNaN(value.getTime())?null:value;
+        if(value===null || value===undefined || String(value).trim()==='') return null;
+        if(typeof parseServiceDate==='function'){
+            const parsed=parseServiceDate(value);
+            if(parsed instanceof Date && !Number.isNaN(parsed.getTime())) return parsed;
+        }
+        const parsed=new Date(value);
+        return Number.isNaN(parsed.getTime())?null:parsed;
+    }
+
+
     function rowDate(row){
-        const raw = row?.created_at || row?.tanggal_masuk || row?.date || row?.timestamp || row?.tanggal || '';
-        const d = new Date(raw);
-        return Number.isNaN(d.getTime()) ? null : d;
+        const values=[
+            row?.created_at,row?.CREATED_AT,row?.tanggal_masuk,row?.TANGGAL_MASUK,
+            row?.date,row?.DATE,row?.timestamp,row?.TIMESTAMP,row?.tanggal,row?.TANGGAL,
+            row?.form_tanggal,row?.formTanggal
+        ];
+        const rawForm=row?.raw_form_data || row?.RAW_FORM_DATA;
+        if(rawForm){
+            try{
+                const form=typeof rawForm==='string'?JSON.parse(rawForm):rawForm;
+                if(form && typeof form==='object' && !Array.isArray(form)){
+                    const timestampEntry=Object.entries(form).find(([key,value])=>
+                        ['timestamp','createdat','tanggal','tanggalmasuk'].includes(String(key).toLowerCase().replace(/[^a-z0-9]/g,'')) &&
+                        value!==null && value!==undefined && String(value).trim()!==''
+                    );
+                    if(timestampEntry) values.push(timestampEntry[1]);
+                }
+            }catch(error){
+                console.warn('Tanggal formulir servis tidak dapat dibaca untuk grafik:',error);
+            }
+        }
+        for(const value of values){
+            const date=parseOperationalDate(value);
+            if(date) return date;
+        }
+        return null;
     }
 
 
@@ -108,11 +142,7 @@
     window.buildAdminOperationalHistogramData=function(lineData, records){
         const p=window.__ADMIN_CHART_PERIOD__ || '7d';
         const source=Array.isArray(records)?records:[];
-        const dateOf=row=>{
-            const raw=row?.created_at || row?.tanggal_masuk || row?.date || row?.timestamp || row?.tanggal || '';
-            const d=new Date(raw);
-            return Number.isNaN(d.getTime())?null:d;
-        };
+        const dateOf=rowDate;
         const countInRange=(start,end)=>source.filter(row=>{const d=dateOf(row);return d && d>=start && d<end;}).length;
         if(p==='7d'){
             const now=new Date();

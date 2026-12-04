@@ -2318,6 +2318,8 @@ function openServiceDetail(serviceId) {
                         key,
                         name,
                         phone: phone || form.whatsapp || item.phone || 'Tidak tersedia',
+                        address: '',
+                        addressDateValue: null,
                         total: 0,
                         active: 0,
                         completed: 0,
@@ -2328,6 +2330,8 @@ function openServiceDetail(serviceId) {
 
                 const customer = groups.get(key);
                 const status = getServiceDisplayStatus(item.status);
+                const addressValue = form.alamat && form.alamat !== '-' ? form.alamat : item.alamat;
+                const address = String(addressValue || '').trim();
                 customer.total += 1;
                 if (status === 'Sedang Diproses') customer.active += 1;
                 if (status === 'Selesai') customer.completed += 1;
@@ -2339,10 +2343,15 @@ function openServiceDetail(serviceId) {
                 if (!Number.isNaN(last.getTime()) && (!customer.lastDateValue || last > customer.lastDateValue)) {
                     customer.lastDateValue = last;
                 }
+                if (address && address !== '-' && (!customer.address || !Number.isNaN(last.getTime()) &&
+                    (!customer.addressDateValue || last > customer.addressDateValue))) {
+                    customer.address = address;
+                    customer.addressDateValue = Number.isNaN(last.getTime()) ? null : last;
+                }
             });
 
             return Array.from(groups.values())
-                .map(customer => ({
+                .map(({ addressDateValue, ...customer }) => ({
                     ...customer,
                     lastDate: customer.lastDateValue ? formatDate(customer.lastDateValue) : '-'
                 }))
@@ -2391,6 +2400,7 @@ function openServiceDetail(serviceId) {
                 <tr>
                     <td><strong>${escapeHtml(customer.name)}</strong></td>
                     <td>${renderWhatsAppLink(customer.phone)}</td>
+                    <td>${escapeHtml(customer.address || '-')}</td>
                     <td>${customer.total}</td>
                     <td>${customer.active}</td>
                     <td>${customer.completed}</td>
@@ -2417,8 +2427,8 @@ function openServiceDetail(serviceId) {
                     </div>
                     <div class="admin-table-wrap admin-customers-table-wrap">
                         <table class="admin-table admin-customers-table">
-                            <thead><tr><th>Customer</th><th>No. WhatsApp</th><th>Jumlah Servis</th><th>Servis Aktif</th><th>Servis Selesai</th><th>Total Transaksi</th><th>Servis Terakhir</th><th>Aksi</th></tr></thead>
-                            <tbody>${table || '<tr><td colspan="8"><div class="admin-empty-state">Belum ada data pelanggan.</div></td></tr>'}</tbody>
+                            <thead><tr><th>Customer</th><th>No. WhatsApp</th><th>Alamat</th><th>Jumlah Servis</th><th>Servis Aktif</th><th>Servis Selesai</th><th>Total Transaksi</th><th>Servis Terakhir</th><th>Aksi</th></tr></thead>
+                            <tbody>${table || '<tr><td colspan="9"><div class="admin-empty-state">Belum ada data pelanggan.</div></td></tr>'}</tbody>
                         </table>
                     </div>
                 </div>
@@ -2428,10 +2438,11 @@ function openServiceDetail(serviceId) {
         function exportCustomersExcel() {
             const selectedMonth = window.__ADMIN_CUSTOMER_MONTH__ || 'all';
             const customers = getAdminCustomerGroups(selectedMonth);
-            const headers = ['Customer', 'No. WhatsApp', 'Jumlah Servis', 'Servis Aktif', 'Servis Selesai', 'Total Transaksi', 'Servis Terakhir'];
+            const headers = ['Customer', 'No. WhatsApp', 'Alamat', 'Jumlah Servis', 'Servis Aktif', 'Servis Selesai', 'Total Transaksi', 'Servis Terakhir'];
             const rows = customers.map(customer => [
                 customer.name || '',
                 customer.phone || '',
+                customer.address || '-',
                 customer.total,
                 customer.active,
                 customer.completed,
@@ -2451,7 +2462,7 @@ function openServiceDetail(serviceId) {
                 filename: `data-pelanggan-${monthSuffix}-${date}.xlsx`,
                 headers,
                 rows,
-                columnWidths: [30, 22, 18, 16, 18, 22, 20]
+                columnWidths: [30, 22, 44, 18, 16, 18, 22, 20]
             });
             showToast('File Excel data pelanggan berhasil diunduh.', 'success');
         }
@@ -4168,7 +4179,7 @@ function renderReportsPage() {
             }
             if (page === 'news' && isApiConfigured() && !options.skipNewsRefresh) {
                 apiRequest('getNews').then(response => {
-                    window.__NEWS_CACHE__ = Array.isArray(response?.data) ? response.data : [];
+                    window.__NEWS_CACHE__ = Array.isArray(response?.data) ? response.data.map(normalizeNewsRecord) : [];
                     window.__NEWS_LOADING__ = false;
                     window.__NEWS_LOAD_ERROR__ = '';
                     if (window.__ADMIN_CURRENT_PAGE__ === 'news') {
@@ -6420,15 +6431,45 @@ function renderReportsPage() {
             return [];
         }
 
+        function getRecordFieldByAliases(record, aliases) {
+            if (!record || typeof record !== 'object') return undefined;
+            const normalize = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            const normalizedAliases = new Set(aliases.map(normalize));
+            const entry = Object.entries(record).find(([key, value]) =>
+                value !== undefined && value !== null && String(value).trim() !== '' && normalizedAliases.has(normalize(key))
+            );
+            return entry ? entry[1] : undefined;
+        }
+
+        function normalizeNewsRecord(raw) {
+            const item = raw && typeof raw === 'object' ? raw : {};
+            const value = (aliases, fallback = '') => getRecordFieldByAliases(item, aliases) ?? fallback;
+            const statusValue = String(value(['status', 'news_status'], 'PUBLISHED')).trim().toUpperCase();
+            const publishedStatuses = new Set(['AKTIF', 'ACTIVE', 'PUBLISH', 'PUBLISHED', 'TERBIT']);
+            const draftStatuses = new Set(['DRAFT', 'NONAKTIF', 'INACTIVE']);
+            const imageUrl = value(['imageUrl', 'image_url', 'image', 'fileUrl', 'file_url', 'url']);
+            return {
+                ...item,
+                id: String(value(['id', 'news_id']) || ''),
+                title: String(value(['title', 'news_title']) || ''),
+                category: String(value(['category', 'news_category']) || ''),
+                content: String(value(['content', 'news_content', 'body']) || ''),
+                imageUrl: String(imageUrl || ''),
+                imageFileId: String(value(['imageFileId', 'image_file_id', 'fileId', 'file_id']) || extractDriveFileIdFromUrl(imageUrl) || ''),
+                status: publishedStatuses.has(statusValue) ? 'PUBLISHED' : draftStatuses.has(statusValue) ? 'DRAFT' : statusValue,
+                createdAt: value(['createdAt', 'created_at', 'date', 'tanggal', 'publishedAt', 'published_at']) || ''
+            };
+        }
 
         function normalizeMediaRecord(raw, fallback = {}) {
             const item = raw && typeof raw === 'object' ? raw : {};
-            const fileUrl = item.FILE_URL || item.fileUrl || item.imageUrl || item.url || fallback.FILE_URL || '';
-            const fileId = item.FILE_ID || item.fileId || item.file_id || fallback.FILE_ID || extractDriveFileIdFromUrl(fileUrl);
-            const rawKeterangan = item.KETERANGAN ?? item.keterangan ?? fallback.KETERANGAN ?? '';
+            const read = aliases => getRecordFieldByAliases(item, aliases);
+            const fileUrl = read(['FILE_URL', 'fileUrl', 'imageUrl', 'url', 'link']) || fallback.FILE_URL || fallback.file_url || '';
+            const fileId = read(['FILE_ID', 'fileId', 'file_id', 'drive_file_id', 'id_file']) || fallback.FILE_ID || extractDriveFileIdFromUrl(fileUrl);
+            const rawKeterangan = read(['KETERANGAN', 'keterangan']) ?? fallback.KETERANGAN ?? '';
             const legacyMeta = decodeMediaLegacyMetadata(rawKeterangan);
-            const explicitJudul = item.JUDUL ?? item.judul ?? item.TITLE ?? item.title ?? item.MEDIA_TITLE ?? item.media_title;
-            const explicitDeskripsi = item.DESKRIPSI ?? item.deskripsi ?? item.DESCRIPTION ?? item.description ?? item.MEDIA_DESCRIPTION ?? item.media_description;
+            const explicitJudul = read(['JUDUL', 'title', 'MEDIA_TITLE']);
+            const explicitDeskripsi = read(['DESKRIPSI', 'description', 'MEDIA_DESCRIPTION']);
             const judulValue = explicitJudul != null && String(explicitJudul).trim() !== ''
                 ? String(explicitJudul).trim()
                 : (legacyMeta?.judul || String(fallback.JUDUL || '').trim());
@@ -6438,20 +6479,20 @@ function renderReportsPage() {
             return {
                 ...fallback,
                 ...item,
-                ID_MEDIA: item.ID_MEDIA || item.id_media || item.id || fallback.ID_MEDIA || '',
-                TYPE: String(item.TYPE || item.type || fallback.TYPE || 'FOTO').toUpperCase(),
+                ID_MEDIA: read(['ID_MEDIA', 'media_id', 'id']) || fallback.ID_MEDIA || '',
+                TYPE: String(read(['TYPE', 'media_type', 'jenis_media', 'jenis']) || fallback.TYPE || (String(read(['MIME_TYPE', 'mime_type']) || '').startsWith('video/') ? 'VIDEO' : 'FOTO')).toUpperCase(),
                 FILE_ID: fileId,
                 FILE_URL: fileUrl,
-                THUMBNAIL_URL: item.THUMBNAIL_URL || item.thumbnailUrl || item.thumbnail_url || fallback.THUMBNAIL_URL ||
+                THUMBNAIL_URL: read(['THUMBNAIL_URL', 'thumbnailUrl', 'thumbnail_url']) || fallback.THUMBNAIL_URL ||
                     (fileId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w1200` : fileUrl),
                 JUDUL: judulValue,
                 DESKRIPSI: deskripsiValue,
                 KETERANGAN: legacyMeta ? legacyMeta.deskripsi : String(rawKeterangan || '').trim(),
-                STATUS: String(item.STATUS || item.status || fallback.STATUS || 'AKTIF').toUpperCase(),
-                CREATED_AT: item.CREATED_AT || item.createdAt || item.created_at || fallback.CREATED_AT || new Date().toISOString(),
-                UPDATED_AT: item.UPDATED_AT || item.updatedAt || item.updated_at || fallback.UPDATED_AT || new Date().toISOString(),
-                FILE_NAME: item.FILE_NAME || item.fileName || item.file_name || fallback.FILE_NAME || '',
-                MIME_TYPE: item.MIME_TYPE || item.mimeType || item.mime_type || fallback.MIME_TYPE || ''
+                STATUS: String(read(['STATUS', 'media_status', 'status']) || fallback.STATUS || 'AKTIF').toUpperCase(),
+                CREATED_AT: read(['CREATED_AT', 'createdAt', 'created_at']) || fallback.CREATED_AT || new Date().toISOString(),
+                UPDATED_AT: read(['UPDATED_AT', 'updatedAt', 'updated_at']) || fallback.UPDATED_AT || new Date().toISOString(),
+                FILE_NAME: read(['FILE_NAME', 'fileName', 'file_name']) || fallback.FILE_NAME || '',
+                MIME_TYPE: read(['MIME_TYPE', 'mimeType', 'mime_type']) || fallback.MIME_TYPE || ''
             };
         }
 
@@ -6459,6 +6500,7 @@ function renderReportsPage() {
         function extractDriveFileIdFromUrl(url) {
             const value = String(url || '').trim();
             if (!value) return '';
+            if (/^[-\w]{20,}$/.test(value)) return value;
             const match = value.match(/(?:\/d\/|[?&]id=|\/file\/d\/)([a-zA-Z0-9_-]{10,})/);
             return match ? match[1] : '';
         }
@@ -7055,7 +7097,7 @@ function renderReportsPage() {
         };
 
         function renderNewsPage() {
-            const records = Array.isArray(window.__NEWS_CACHE__) ? window.__NEWS_CACHE__ : [];
+            const records = Array.isArray(window.__NEWS_CACHE__) ? window.__NEWS_CACHE__.map(normalizeNewsRecord) : [];
             return `<div class="admin-card admin-news-page"><div class="admin-card-header"><h3>Update Berita</h3><button type="button" class="btn-primary" data-news-edit="new">+ Tambah Berita</button></div><p class="section-sub-text">Gambar menggunakan URL Google Drive yang telah dapat diakses publik. Upload file langsung memerlukan action backend Drive khusus.</p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Judul</th><th>Kategori</th><th>Status</th><th>Dibuat</th><th>Aksi</th></tr></thead><tbody>${records.length ? records.map(x => `<tr><td>${escapeHtml(x.title)}</td><td>${escapeHtml(x.category || '-')}</td><td><span class="status-badge ${x.status === 'PUBLISHED' ? 'done' : 'pending'}">${escapeHtml(x.status)}</span></td><td>${escapeHtml(formatDate(x.createdAt))}</td><td><button class="btn-secondary small" data-news-edit="${escapeHtml(x.id)}">Edit</button> <button class="save-status-btn" data-news-preview="${escapeHtml(x.id)}">Preview</button></td></tr>`).join('') : '<tr><td colspan="5"><div class="admin-empty-state">Belum ada berita.</div></td></tr>'}</tbody></table></div></div>`;
         }
 
@@ -7071,7 +7113,7 @@ function renderReportsPage() {
             if (!isAdminLoggedIn()) return;
             const [newsResult] = await Promise.allSettled([apiRequest('getNews')]);
             if (newsResult.status === 'fulfilled') {
-                window.__NEWS_CACHE__ = Array.isArray(newsResult.value?.data) ? newsResult.value.data : [];
+                window.__NEWS_CACHE__ = Array.isArray(newsResult.value?.data) ? newsResult.value.data.map(normalizeNewsRecord) : [];
             } else {
                 console.warn('Gagal memuat berita:', newsResult.reason);
             }
@@ -7159,15 +7201,16 @@ function renderReportsPage() {
 
 
         async function loadPublicNews() {
-            try { const response = await apiRequest('getNews'); window.__PUBLIC_NEWS_CACHE__ = Array.isArray(response.data) ? response.data : []; renderPublicNews(); }
+            try { const response = await apiRequest('getNews'); window.__PUBLIC_NEWS_CACHE__ = Array.isArray(response.data) ? response.data.map(normalizeNewsRecord) : []; renderPublicNews(); }
             catch (error) { window.__PUBLIC_NEWS_CACHE__ = []; renderPublicNews('Gagal mengambil data dari server.'); }
         }
 
 
         function getNewsImageUrl(news) {
             if (!news) return '';
-            const raw = String(news.imageUrl || news.image_url || news.IMAGE_URL || news.image || news.fileUrl || news.file_url || '').trim();
-            const id = String(news.imageFileId || news.image_file_id || news.fileId || news.FILE_ID || extractDriveFileIdFromUrl(raw) || '').trim();
+            const item = normalizeNewsRecord(news);
+            const raw = String(item.imageUrl || '').trim();
+            const id = String(item.imageFileId || extractDriveFileIdFromUrl(raw) || '').trim();
             if (id) return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w1600';
             if (!raw) return '';
             return raw;
@@ -7183,7 +7226,7 @@ function renderReportsPage() {
         }
 
         function renderPublicNews(error) {
-            const allRecords = Array.isArray(window.__PUBLIC_NEWS_CACHE__) ? window.__PUBLIC_NEWS_CACHE__ : [];
+            const allRecords = Array.isArray(window.__PUBLIC_NEWS_CACHE__) ? window.__PUBLIC_NEWS_CACHE__.map(normalizeNewsRecord) : [];
             const records = sortPublicByNewest(allRecords.filter(x => String(x.status || 'PUBLISHED').trim().toUpperCase() === 'PUBLISHED'));
             const host = document.getElementById('publicNewsList');
             const home = document.getElementById('homeNewsList');
