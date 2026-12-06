@@ -656,7 +656,6 @@ const CONFIG = {
             try {
                 const data = await apiRequest('getServiceStatus', { phone: cleanPhone });
                 const rows = Array.isArray(data && data.data) ? data.data : [];
-                setServiceCache(rows);
                 window.__SERVICE_STATUS_LOOKUP_ERROR__ = '';
                 return rows;
             } catch (error) {
@@ -1967,11 +1966,7 @@ function openServiceDetail(serviceId) {
         }
 
         function getAdminServicesForExport() {
-            const filters = getAdminServiceFilters();
-            return getFilteredServices(
-                loadServiceRecords().filter(item => !isServiceTechnicianAssigned(item)),
-                filters
-            ).sort((a, b) => {
+            return loadServiceRecords().slice().sort((a, b) => {
                 const dateA = new Date(a.created_at || a.timestamp || a.tanggal_masuk || a.form_tanggal || 0).getTime() || 0;
                 const dateB = new Date(b.created_at || b.timestamp || b.tanggal_masuk || b.form_tanggal || 0).getTime() || 0;
                 return dateB - dateA;
@@ -2005,8 +2000,8 @@ function openServiceDetail(serviceId) {
                             <h3>Data Servis</h3>
                             <p class="section-sub-text">Daftar ini hanya menampilkan servis yang belum ditugaskan. Setelah teknisi disimpan, servis berpindah ke Servis Berjalan.</p>
                         </div>
-                        <button class="btn-primary admin-report-export-button" type="button" data-export-admin-services="true" title="Ekspor data IKM yang sudah diurutkan berdasarkan tanggal. Gunakan file ini untuk melihat jumlah orang dan lokasi pada setiap tanggal." aria-label="Ekspor Excel data IKM terurut berdasarkan tanggal">Export Excel</button>
-                        <p class="section-sub-text admin-export-hint">Klik tombol ini untuk mengunduh data IKM ke Excel. Data sudah diurutkan berdasarkan tanggal, sehingga admin dapat melihat jumlah orang dan lokasinya setiap hari.</p>
+                        <button class="btn-primary admin-report-export-button" type="button" data-export-admin-services="true" title="Ekspor seluruh data servis tanpa mengikuti filter pada daftar." aria-label="Ekspor seluruh data servis ke Excel">Export Excel</button>
+                        <p class="section-sub-text admin-export-hint">File Excel memuat seluruh data servis, termasuk semua status dan servis yang sudah ditugaskan, terlepas dari filter daftar.</p>
                     </div>
                     <div class="filter-grid">
                         <input id="adminSearchInput" type="text" placeholder="Cari nama, WhatsApp, ID" value="${escapeHtml(filters.keyword)}">

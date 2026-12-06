@@ -44,6 +44,8 @@ const CONFIG = {
   ADMIN_PASSWORD: 'ADMIN'
 };
 
+const ADMIN_DASHBOARD_URL = 'https://sites.google.com/view/leres-sae/leres-sae';
+
 const SERVICE_HEADERS = [
   'ID',
   'created_at',
@@ -809,6 +811,79 @@ function setupConsultationEmailTrigger() {
   return 'Trigger email konsultasi berhasil dipasang.';
 }
 
+function isNotificationAttachmentField_(label) {
+  return /lampiran|file|upload|foto|gambar|dokumen|bukti|attachment/i.test(String(label || ''));
+}
+
+function buildAdminNotificationEmail_(title, introduction, rows) {
+  const emailRows = (rows || []).map(function(row) {
+    const values = Array.isArray(row.value) ? row.value : [row.value];
+    const visibleValues = values.length ? values : [''];
+    const textValue = visibleValues.map(function(value) {
+      return value === null || value === undefined || String(value).trim() === ''
+        ? '-'
+        : String(value);
+    }).join(', ');
+    const htmlValue = visibleValues.map(function(value, index) {
+      const text = value === null || value === undefined ? '' : String(value).trim();
+      if (!text) return '-';
+
+      if (/^https?:\/\/\S+$/i.test(text)) {
+        return '<a href="' + escapeHtml_(text) + '" style="color:#1d4ed8;overflow-wrap:anywhere;">'
+          + escapeHtml_(text) + '</a>';
+      }
+      if (row.attachment && /^[A-Za-z0-9_-]{20,}$/.test(text)) {
+        const url = 'https://drive.google.com/open?id=' + encodeURIComponent(text);
+        return '<a href="' + escapeHtml_(url) + '" style="color:#1d4ed8;">Buka lampiran '
+          + (index + 1) + '</a>';
+      }
+      return escapeHtml_(text);
+    }).join('<br>');
+    return {
+      label: String(row.label || '-'),
+      text: textValue || '-',
+      html: htmlValue || '-'
+    };
+  });
+
+  const plainBody = [
+    introduction,
+    '',
+    emailRows.map(function(row) { return row.label + ': ' + row.text; }).join('\n'),
+    '',
+    'Silakan buka dashboard LERES SAE untuk menindaklanjuti permohonan.',
+    'Buka Dashboard Admin: ' + ADMIN_DASHBOARD_URL
+  ].join('\n');
+  const htmlBody =
+    '<div style="margin:0;padding:24px 12px;background:#f3f6fb;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">' +
+      '<div style="width:100%;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e5eaf1;border-radius:12px;overflow:hidden;">' +
+        '<div style="padding:20px 24px;background:#123b5d;color:#ffffff;">' +
+          '<div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;">LERES SAE</div>' +
+          '<h2 style="margin:6px 0 0;font-size:20px;line-height:1.35;">' + escapeHtml_(title) + '</h2>' +
+        '</div>' +
+        '<div style="padding:20px 24px;">' +
+          '<p style="margin:0 0 18px;line-height:1.6;">' + escapeHtml_(introduction) + '</p>' +
+          '<table role="presentation" style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;line-height:1.5;">' +
+            emailRows.map(function(row, index) {
+              return '<tr style="background:' + (index % 2 ? '#f8fafc' : '#ffffff') + ';">' +
+                '<td style="width:35%;padding:10px 12px;border-bottom:1px solid #e5eaf1;color:#64748b;font-weight:600;vertical-align:top;overflow-wrap:anywhere;">' +
+                  escapeHtml_(row.label) +
+                '</td>' +
+                '<td style="width:65%;padding:10px 12px;border-bottom:1px solid #e5eaf1;color:#1f2937;vertical-align:top;overflow-wrap:anywhere;word-break:break-word;">' +
+                  row.html +
+                '</td>' +
+              '</tr>';
+            }).join('') +
+          '</table>' +
+          '<p style="margin:22px 0 12px;line-height:1.6;">Silakan buka dashboard LERES SAE untuk menindaklanjuti permohonan.</p>' +
+          '<a href="' + ADMIN_DASHBOARD_URL + '" style="display:inline-block;padding:11px 16px;background:#2563eb;border-radius:6px;color:#ffffff;text-decoration:none;font-weight:600;">Buka Dashboard Admin</a>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+
+  return { body: plainBody, htmlBody: htmlBody };
+}
+
 /**
  * Dipanggil ketika ada respons baru pada Google Form konsultasi yang terpisah.
  * Mengirim email notifikasi kepada admin dan tidak mengubah data servis.
@@ -890,37 +965,30 @@ function onConsultationFormSubmit(e) {
       console.error('Gagal menyimpan email IKM dari Google Form:', error && error.message ? error.message : String(error));
     }
   }
-  const lines = [
+  const notificationRows = [{
+    label: 'Waktu pengiriman',
+    value: timestamp ? timestamp.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) : '-'
+  }].concat(itemResponses.map(function(itemResponse) {
+    const item = itemResponse.getItem();
+    const question = String(item.getTitle() || '').trim();
+    return {
+      label: question,
+      value: itemResponse.getResponse(),
+      attachment: String(item.getType()) === 'FILE_UPLOAD' || isNotificationAttachmentField_(question)
+    };
+  }));
+  const notification = buildAdminNotificationEmail_(
+    'Permohonan Konsultasi Baru',
     'Terdapat permohonan konsultasi baru pada LERES SAE.',
-    '',
-    'Waktu pengiriman: ' + (timestamp ? timestamp.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) : '-'),
-    ''
-  ];
-
-  itemResponses.forEach(function(itemResponse) {
-    const question = itemResponse.getItem().getTitle();
-    const answer = itemResponse.getResponse();
-    let answerText;
-
-    if (Array.isArray(answer)) {
-      answerText = answer.join(', ');
-    } else if (answer === null || answer === undefined || answer === '') {
-      answerText = '-';
-    } else {
-      answerText = String(answer);
-    }
-
-    lines.push(question + ': ' + answerText);
-  });
-
-  lines.push('');
-  lines.push('Silakan buka dashboard admin LERES SAE untuk menindaklanjuti konsultasi.');
-  lines.push('Login Admin LERES SAE: https://adminleressae.github.io/Leres-Sae/');
+    notificationRows
+  );
 
   MailApp.sendEmail({
     to: CONFIG.ADMIN_EMAIL,
     subject: '🔔 LERES SAE - Permohonan Konsultasi Baru',
-    body: lines.join('\n')
+    body: notification.body,
+    htmlBody: notification.htmlBody,
+    name: 'LERES SAE'
   });
 
   console.log('Email notifikasi konsultasi berhasil dikirim ke admin.');
@@ -1067,72 +1135,25 @@ function processServiceFormResponse_(e) {
     upsertService_(record);
 
     if (!existingId && !e.suppressEmail) {
-      const googleMaps = pickAnswer_(named, [
-        'alamat di google maps', 'alamat google maps',
-        'google maps', 'link google maps', 'maps'
-      ]);
-      const escapeEmailHtml = function(value) {
-        return String(value || '-')
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;');
-      };
-      const mapsValue = String(googleMaps || '-').trim();
-      const mapsCell = /^https?:\/\//i.test(mapsValue)
-        ? '<a href="' + escapeEmailHtml(mapsValue) + '" style="color:#2563eb;text-decoration:none;">Buka lokasi di Google Maps</a>'
-        : escapeEmailHtml(mapsValue);
-      const emailRows = [
-        ['Nama', record.customer_name],
-        ['Jenis Layanan', record.service_type],
-        ['Barang yang Diservis', record.item_name],
-        ['Google Maps', mapsCell],
-        ['Alamat', record.alamat],
-        ['No. WhatsApp', record.phone]
-      ];
-      const body =
-        'Terdapat permohonan layanan baru pada LERES SAE.\n\n' +
-        'Nama: ' + (record.customer_name || '-') + '\n' +
-        'Jenis Layanan: ' + (record.service_type || '-') + '\n' +
-        'Barang yang Diservis: ' + (record.item_name || '-') + '\n' +
-        'Google Maps: ' + mapsValue + '\n' +
-        'Alamat: ' + (record.alamat || '-') + '\n' +
-        'No. WhatsApp: ' + (record.phone || '-') + '\n\n' +
-        'Silakan buka dashboard LERES SAE untuk memproses permohonan.\n' +
-        'Login Admin LERES SAE: https://adminleressae.github.io/Leres-Sae/';
-      const htmlBody =
-        '<div style="margin:0;padding:24px;background:#f3f6fb;font-family:Arial,sans-serif;color:#1f2937;">' +
-          '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e5eaf1;border-radius:12px;overflow:hidden;">' +
-            '<div style="padding:20px 24px;background:#123b5d;color:#ffffff;">' +
-              '<div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;opacity:.85;">LERES SAE</div>' +
-              '<h2 style="margin:6px 0 0;font-size:20px;">Permohonan Layanan Baru</h2>' +
-            '</div>' +
-            '<div style="padding:24px;">' +
-              '<p style="margin:0 0 18px;line-height:1.6;">Terdapat permohonan layanan baru yang perlu ditindaklanjuti.</p>' +
-              '<table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;line-height:1.5;">' +
-                emailRows.map(function(row, index) {
-                  return '<tr style="background:' + (index % 2 ? '#f8fafc' : '#ffffff') + ';">' +
-                    '<td style="width:175px;padding:10px 12px;border-bottom:1px solid #e5eaf1;color:#64748b;font-weight:600;vertical-align:top;">' +
-                      escapeEmailHtml(row[0]) +
-                    '</td>' +
-                    '<td style="padding:10px 12px;border-bottom:1px solid #e5eaf1;color:#1f2937;overflow-wrap:anywhere;vertical-align:top;">' +
-                      (row[0] === 'Google Maps' ? mapsCell : escapeEmailHtml(row[1])) +
-                    '</td>' +
-                  '</tr>';
-                }).join('') +
-              '</table>' +
-              '<p style="margin:22px 0 8px;line-height:1.6;">Silakan buka dashboard LERES SAE untuk memproses permohonan.</p>' +
-              '<a href="https://adminleressae.github.io/Leres-Sae/" style="display:inline-block;padding:10px 16px;background:#2563eb;border-radius:6px;color:#ffffff;text-decoration:none;font-weight:600;">Buka Dashboard Admin</a>' +
-            '</div>' +
-          '</div>' +
-        '</div>';
+      const notificationRows = Object.keys(named).map(function(question) {
+        return {
+          label: question,
+          value: named[question],
+          attachment: isNotificationAttachmentField_(question)
+        };
+      });
+      const notification = buildAdminNotificationEmail_(
+        'Permohonan Layanan Baru',
+        'Terdapat permohonan layanan baru yang perlu ditindaklanjuti.',
+        notificationRows
+      );
 
       MailApp.sendEmail({
         to: CONFIG.ADMIN_EMAIL,
         subject: '🔔 LERES SAE - Permohonan Layanan Baru',
-        body: body,
-        htmlBody: htmlBody
+        body: notification.body,
+        htmlBody: notification.htmlBody,
+        name: 'LERES SAE'
       });
     }
 
@@ -1614,11 +1635,15 @@ function getServices_() {
 
   const rows = values
     .slice(1)
-    .map(function(row) {
-      return objectFromRow_(headers, row);
+    .filter(function(row) {
+      return row.some(function(value) {
+        return value !== '' && value !== null && value !== undefined;
+      });
     })
-    .filter(function(item) {
-      return (item.ID || item.id) && Number(item.form_row) > 1;
+    .map(function(row) {
+      const item = objectFromRow_(headers, row);
+      if (!item.phone) item.phone = getServicePhone_(item);
+      return item;
     });
 
   return { success: true, data: rows };
@@ -1644,10 +1669,34 @@ function getServiceStatus_(phone) {
 
   const all = getServices_().data || [];
   const rows = all.filter(function(item) {
-    return normalizePhone_(item.phone) === clean;
+    return normalizePhone_(getServicePhone_(item)) === clean;
   });
 
   return { success: true, data: rows };
+}
+
+function getServicePhone_(item) {
+  const record = item || {};
+  const storedPhone = record.phone || record.PHONE || record.no_whatsapp
+    || record.NO_WHATSAPP || record.nomor_whatsapp || record.whatsapp;
+  if (storedPhone) return storedPhone;
+
+  const rawValue = record.raw_form_data || record.RAW_FORM_DATA;
+  if (!rawValue) return '';
+
+  let raw = rawValue;
+  if (typeof rawValue === 'string') {
+    try {
+      raw = JSON.parse(rawValue);
+    } catch (error) {
+      console.error('raw_form_data tidak dapat dibaca untuk servis ' + (record.id || record.ID || '-') + ': ' + error.message);
+      return '';
+    }
+  }
+  return pickAnswer_(raw, [
+    'whatsapp', 'no whatsapp', 'nomor whatsapp', 'nomor wa',
+    'no wa', 'telepon', 'no telepon', 'nomor telepon', 'phone', 'no hp'
+  ]);
 }
 
 function getPublicConsultationStatus_(phone) {
