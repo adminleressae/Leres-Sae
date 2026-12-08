@@ -2,7 +2,7 @@
 (function(){
     if(window.__LERESSAE_OPERATIONAL_CHART_V2__) return;
     window.__LERESSAE_OPERATIONAL_CHART_V2__ = true;
-    window.__ADMIN_CHART_PERIOD__ = window.__ADMIN_CHART_PERIOD__ || '7d';
+    window.__ADMIN_CHART_PERIOD__ = window.__ADMIN_CHART_PERIOD__ || 'all';
     window.__ADMIN_CHART_CUSTOM_FROM__ = window.__ADMIN_CHART_CUSTOM_FROM__ || '';
     window.__ADMIN_CHART_CUSTOM_TO__ = window.__ADMIN_CHART_CUSTOM_TO__ || '';
 
@@ -55,10 +55,15 @@
 
 
     function getRange(){
-        const p=window.__ADMIN_CHART_PERIOD__ || '7d';
+        const p=window.__ADMIN_CHART_PERIOD__ || 'all';
         const now=new Date();
+        if(p==='all') return {start:new Date(-8640000000000000),end:new Date(8640000000000000)};
         if(p==='1d') return {start:startOfDay(now), end:endOfDay(now)};
-        if(p==='30d') return {start:new Date(now.getFullYear(),now.getMonth(),1), end:endOfDay(new Date(now.getFullYear(),now.getMonth()+1,0))};
+        if(p==='30d'){
+            const start=startOfDay(new Date(now));
+            start.setDate(start.getDate()-29);
+            return {start,end:endOfDay(now)};
+        }
         if(p==='custom'){
             const from=window.__ADMIN_CHART_CUSTOM_FROM__;
             const to=window.__ADMIN_CHART_CUSTOM_TO__;
@@ -68,12 +73,8 @@
                 if(start<=end) return {start,end};
             }
         }
-        const today=startOfDay(now);
-        const day=today.getDay();
-        const mondayOffset=day===0 ? -6 : 1-day;
-        const start=new Date(today); start.setDate(start.getDate()+mondayOffset);
-        const end=new Date(start); end.setDate(end.getDate()+6);
-        return {start,end:endOfDay(end)};
+        const start=startOfDay(now); start.setDate(start.getDate()-6);
+        return {start,end:endOfDay(now)};
     }
     window.filterAdminOperationalRecords=function(records){
         const rows=Array.isArray(records)?records:[];
@@ -82,7 +83,7 @@
     };
     window.buildAdminOperationalLineData=function(records){
         const rows=Array.isArray(records)?records:[];
-        const p=window.__ADMIN_CHART_PERIOD__ || '7d';
+        const p=window.__ADMIN_CHART_PERIOD__ || 'all';
         const range=getRange();
         const result=[];
         if(p==='1d'){
@@ -92,12 +93,19 @@
             }
             return result;
         }
-        const days=Math.max(1,Math.floor((range.end-range.start)/86400000)+1);
+        if(p==='all'){
+            const counts=new Map();
+            rows.forEach(row=>{const d=rowDate(row); if(!d) return; const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; counts.set(key,(counts.get(key)||0)+1);});
+            const result=[];
+            [...counts.keys()].sort().forEach(key=>{const [year,month]=key.split('-').map(Number); const d=new Date(year,month-1,1); result.push({label:d.toLocaleDateString('id-ID',{month:'short',year:'2-digit'}),fullLabel:d.toLocaleDateString('id-ID',{month:'long',year:'numeric'}),value:counts.get(key)});});
+            return result;
+        }
+        const days=Math.max(1,Math.floor((startOfDay(range.end)-startOfDay(range.start))/86400000)+1);
         for(let i=0;i<days;i++){
             const d=new Date(range.start); d.setDate(d.getDate()+i);
             const next=new Date(d); next.setDate(next.getDate()+1);
             const count=rows.filter(row=>{const rd=rowDate(row); return rd && rd>=d && rd<next;}).length;
-            const label=p==='7d' ? d.toLocaleDateString('id-ID',{weekday:'short'}) : d.toLocaleDateString('id-ID',{day:'2-digit',month:'short'});
+            const label=p==='7d' ? d.toLocaleDateString('id-ID',{day:'2-digit',month:'short'}) : d.toLocaleDateString('id-ID',{day:'2-digit',month:'short'});
             result.push({label,fullLabel:d.toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'}),value:count});
         }
         return result;
@@ -137,36 +145,50 @@
             if(existing) existing.value++;
             else counts.set(key,{label,value:1});
         });
-        return [...counts.values()].sort((a,b)=>b.value-a.value || a.label.localeCompare(b.label,'id-ID'));
+        return [...counts.values()]
+            .sort((a,b)=>b.value-a.value || a.label.localeCompare(b.label,'id-ID'))
+            .reduce((result,item)=>{
+                if(item.value>1) result.push(item);
+                else {
+                    const others=result.find(x=>x.label==='Lainnya');
+                    if(others) others.value++;
+                    else result.push({label:'Lainnya',value:1});
+                }
+                return result;
+            },[])
+            .sort((a,b)=>{
+                const aOthers=a.label==='Lainnya';
+                const bOthers=b.label==='Lainnya';
+                if(aOthers!==bOthers) return aOthers?1:-1;
+                return b.value-a.value || a.label.localeCompare(b.label,'id-ID');
+            });
     };
     window.buildAdminOperationalHistogramData=function(lineData, records){
-        const p=window.__ADMIN_CHART_PERIOD__ || '7d';
+        const p=window.__ADMIN_CHART_PERIOD__ || 'all';
         const source=Array.isArray(records)?records:[];
         const dateOf=rowDate;
         const countInRange=(start,end)=>source.filter(row=>{const d=dateOf(row);return d && d>=start && d<end;}).length;
         if(p==='7d'){
-            const now=new Date();
-            const today=startOfDay(now);
-            const day=today.getDay();
-            const mondayOffset=day===0?-6:1-day;
-            const monday=new Date(today); monday.setDate(monday.getDate()+mondayOffset);
-            return ['Senin','Selasa','Rabu','Kamis','Jumat'].map((label,index)=>{
-                const start=new Date(monday);start.setDate(start.getDate()+index);
-                const end=new Date(start);end.setDate(end.getDate()+1);
-                return {label,value:countInRange(start,end)};
-            });
+            const range=getRange();
+            const result=[];
+            for(let i=0;i<7;i++){
+                const start=new Date(range.start); start.setDate(start.getDate()+i);
+                const end=new Date(start); end.setDate(end.getDate()+1);
+                const label=start.toLocaleDateString('id-ID',{weekday:'short',day:'2-digit'});
+                result.push({label,value:countInRange(start,end)});
+            }
+            return result;
         }
         if(p==='30d'){
-            const now=new Date();
-            const monthStart=new Date(now.getFullYear(),now.getMonth(),1);
-            const monthEnd=new Date(now.getFullYear(),now.getMonth()+1,1);
-            const weeks=[];
-            for(let startDay=1,week=1;startDay<=new Date(now.getFullYear(),now.getMonth()+1,0).getDate();startDay+=7,week++){
-                const start=new Date(now.getFullYear(),now.getMonth(),startDay);
-                const end=new Date(now.getFullYear(),now.getMonth(),Math.min(startDay+7,new Date(now.getFullYear(),now.getMonth()+1,0).getDate()+1));
-                weeks.push({label:`Minggu ${week}`,value:countInRange(start,end)});
+            const range=getRange();
+            const result=[];
+            for(let i=0;i<5;i++){
+                const start=new Date(range.start); start.setDate(start.getDate()+i*6);
+                const end=new Date(start); end.setDate(end.getDate()+6);
+                if(i===4) end.setTime(range.end.getTime()+1);
+                result.push({label:`Rentang ${i+1}`,value:countInRange(start,end)});
             }
-            return weeks;
+            return result;
         }
         if(p==='1d'){
             const now=new Date(); const start=startOfDay(now); const end=endOfDay(now);
@@ -228,7 +250,7 @@
         return `<div class="pie-layout"><div class="pie-chart" style="background:conic-gradient(${segments})"><div class="pie-center"><strong>${total}</strong><span>Total Servis</span></div></div><div class="pie-legend">${legend}</div></div>`;
     };
     window.setAdminOperationalPeriod=function(period){
-        window.__ADMIN_CHART_PERIOD__=['1d','7d','30d','custom'].includes(period)?period:'7d';
+        window.__ADMIN_CHART_PERIOD__=['all','1d','7d','30d','custom'].includes(period)?period:'all';
         if(window.__ADMIN_CHART_PERIOD__!=='custom'){
             window.__ADMIN_CHART_CUSTOM_FROM__='';
             window.__ADMIN_CHART_CUSTOM_TO__='';

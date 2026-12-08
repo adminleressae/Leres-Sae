@@ -1817,8 +1817,12 @@ function openServiceDetail(serviceId) {
             const chartRecords = typeof window.filterAdminOperationalRecords === 'function'
                 ? window.filterAdminOperationalRecords(records)
                 : records;
+            const period = window.__ADMIN_CHART_PERIOD__ || 'all';
+            const filteredChartRecords = period === 'all'
+                ? chartRecords
+                : applyPeriodFilter(chartRecords, period, 'created_at', window.__ADMIN_CHART_CUSTOM_FROM__ || '', window.__ADMIN_CHART_CUSTOM_TO__ || '');
             const lineData = typeof window.buildAdminOperationalLineData === 'function'
-                ? window.buildAdminOperationalLineData(records)
+                ? window.buildAdminOperationalLineData(filteredChartRecords)
                 : [];
             const statusData = typeof window.buildAdminOperationalStatusData === 'function'
                 ? window.buildAdminOperationalStatusData(chartRecords)
@@ -1829,10 +1833,9 @@ function openServiceDetail(serviceId) {
             const itemData = typeof window.buildAdminOperationalItemData === 'function'
                 ? window.buildAdminOperationalItemData(chartRecords)
                 : [];
-            const period = window.__ADMIN_CHART_PERIOD__ || '7d';
             const customFrom = window.__ADMIN_CHART_CUSTOM_FROM__ || '';
             const customTo = window.__ADMIN_CHART_CUSTOM_TO__ || '';
-            const periodLabel = period === '1d' ? 'Hari Ini' : period === '30d' ? '1 Bulan' : period === 'custom' ? 'Custom' : '1 Minggu';
+            const periodLabel = period === 'all' ? 'Semua Data' : period === '1d' ? 'Hari Ini' : period === '30d' ? '30 Hari Terakhir' : period === 'custom' ? 'Custom' : '7 Hari Terakhir';
             const totalChart = chartRecords.length;
             const lineChart = typeof window.renderAdminOperationalLineChart === 'function'
                 ? window.renderAdminOperationalLineChart(lineData)
@@ -1870,9 +1873,10 @@ function openServiceDetail(serviceId) {
                                 <div class="admin-chart-filter">
                                     <label class="admin-chart-filter-label" for="adminChartPeriodSelect">Periode:</label>
                                     <select id="adminChartPeriodSelect" class="admin-chart-filter-select" aria-label="Filter periode grafik operasional">
+                                        <option value="all" ${period === 'all' ? 'selected' : ''}>Semua Data</option>
                                         <option value="1d" ${period === '1d' ? 'selected' : ''}>Hari Ini</option>
-                                        <option value="7d" ${period === '7d' ? 'selected' : ''}>1 Minggu</option>
-                                        <option value="30d" ${period === '30d' ? 'selected' : ''}>1 Bulan</option>
+                                        <option value="7d" ${period === '7d' ? 'selected' : ''}>7 Hari Terakhir</option>
+                                        <option value="30d" ${period === '30d' ? 'selected' : ''}>30 Hari Terakhir</option>
                                         <option value="custom" ${period === 'custom' ? 'selected' : ''}>Custom</option>
                                     </select>
                                 </div>
