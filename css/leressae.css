@@ -29,6 +29,31 @@
 @media (max-width:900px) { .public-visitor-counter { grid-template-columns:1fr; gap:18px; } }
 @media (max-width:600px) { .public-visitor-counter { padding:18px; gap:14px; } .public-visitor-stats { grid-template-columns:1fr; } }
 
+/* Mobile admin drawer scroll hardening. */
+@media (max-width: 767px) {
+  body.admin-drawer-open { overflow: hidden !important; }
+  #page-admin .admin-sidebar {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    overflow-x: hidden !important;
+    overflow-y: hidden !important;
+    overscroll-behavior: contain;
+  }
+  #page-admin .admin-sidebar .admin-brand-box { flex: 0 0 auto !important; }
+  #page-admin .admin-sidebar .admin-nav-list {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
 /* Public agenda calendar. */
 .public-agenda-section { margin-top: 28px; }
 .public-agenda-heading { margin-bottom: 18px; }
